@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends, HTTPException, Header, status
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.ext.declarative import declarative_base
@@ -6,6 +6,12 @@ from sqlalchemy import Column, Integer, String, JSON, DateTime
 from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime
+from dotenv import load_dotenv
+import os
+
+load_dotenv()
+
+API_KEY = os.getenv("API_KEY") 
 
 Base = declarative_base()
 
@@ -47,6 +53,17 @@ class NoteResponse(NoteBase):
         orm_mode = True 
         from_attributes = True
 
+# Authentication Dependency
+def verify_api_key(api_key: str = Header(..., alias="X-API-Key")):
+    if api_key != API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid API Key",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+    return api_key
+
+
 def get_db():
     db = SessionLocal()
     try:
@@ -61,3 +78,7 @@ Base.metadata.create_all(bind=engine)
 @app.get("/ping")
 def ping():
     return {"status": "ok"}
+
+@app.get("/secure")
+def secure_endpoint(_: str = Depends(verify_api_key)):
+    return {"message": "You have access!"}
