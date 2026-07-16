@@ -1,10 +1,10 @@
-from fastapi import FastAPI, Depends, HTTPException, Header, status
+from fastapi import FastAPI, Depends, HTTPException, Header, status, Query
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy import Column, Integer, String, JSON, DateTime
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime
 from dotenv import load_dotenv
 import os
@@ -61,7 +61,7 @@ def verify_api_key(api_key: Optional[str] = Header(None, alias="X-API-Key")):
         raise HTTPException(status_code=401, detail="Invalid API key")
     return api_key
 
-
+# Database Session Dependency
 def get_db():
     db = SessionLocal()
     try:
@@ -69,14 +69,64 @@ def get_db():
     finally:
         db.close()
 
+# FastAPI App
 app = FastAPI()
 
+# Create tables if not exists
 Base.metadata.create_all(bind=engine)
 
+# Ping Endpoint
 @app.get("/ping")
 def ping():
     return {"status": "ok"}
 
+# Secure Endpoint
 @app.get("/secure")
 def secure_endpoint(_: str = Depends(verify_api_key)):
     return {"message": "You have access!"}
+
+# Create Note Endpoint
+@app.post("/notes", response_model=NoteResponse, status_code=201)
+def create_note(
+    note: NoteCreate,
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """Create a new note."""
+    db_note = NoteDB(
+        title=note.title,
+        body=note.body,
+        tags=note.tags,
+    )
+    db.add(db_note)
+    db.commit()
+    db.refresh(db_note)
+    return db_note
+
+# List Notes Endpoint
+@app.get("/notes", response_model=List[NoteResponse])
+def list_notes(
+    keyword: Optional[str] = Query(None, min_length=1, description="Search in title or body (case-insensitive)"),
+    tag: Optional[str] = Query(None, min_length=1, description="Filter by exact tag"),
+    db: Session = Depends(get_db),
+    _: str = Depends(verify_api_key)
+):
+    """
+    Get all notes, optionally filtered by keyword (title/body) or tag.
+    Filtering is done in Python for SQLite compatibility.
+    """
+    notes = db.query(NoteDB).all()
+
+    # Filter by tag (exact match)
+    if tag:
+        notes = [n for n in notes if tag in (n.tags or [])]
+
+    # Filter by keyword (case-insensitive)
+    if keyword:
+        keyword_lower = keyword.lower()
+        notes = [
+            n for n in notes
+            if keyword_lower in n.title.lower() or keyword_lower in n.body.lower()
+        ]
+
+    return notes
