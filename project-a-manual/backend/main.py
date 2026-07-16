@@ -54,13 +54,11 @@ class NoteResponse(NoteBase):
         from_attributes = True
 
 # Authentication Dependency
-def verify_api_key(api_key: str = Header(..., alias="X-API-Key")):
+def verify_api_key(api_key: Optional[str] = Header(None, alias="X-API-Key")):
+    if api_key is None:
+        raise HTTPException(status_code=401, detail="API key is required")
     if api_key != API_KEY:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid API Key",
-            headers={"WWW-Authenticate": "ApiKey"},
-        )
+        raise HTTPException(status_code=401, detail="Invalid API key")
     return api_key
 
 
